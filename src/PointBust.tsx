@@ -17,6 +17,7 @@ const vertexShader = /* glsl */ `
   uniform float uSize;
   uniform float uTime;
   uniform float uBurst; // 0..1 scroll progress
+  uniform vec2 uMouse; // cursor in world space
   attribute vec3 aLitNormal;
   attribute float aFeature;
   attribute float aSeam;
@@ -43,6 +44,14 @@ const vertexShader = /* glsl */ `
     vec3 dir = vec3((rnd.x - 0.5) * 1.6, 0.9 + rnd.y * 1.6, (rnd.z - 0.5) * 1.6); // mostly world-up
     vec4 wp = modelMatrix * vec4(p, 1.0);
     wp.xyz += dir * t * t * 3.5;
+    // hover: only ~40% of the particles near the cursor drift slightly away, and the push is zero at the
+    // cursor itself (rises with distance, fades at the edge), so no empty spot opens under the pointer
+    vec2 hd = wp.xy - uMouse;
+    float hl = length(hd);
+    float hpick = step(0.6, fract(sin(dot(position, vec3(41.3, 17.9, 29.1))) * 43758.5453));
+    float hf = hpick * smoothstep(0.0, 0.1, hl) * smoothstep(0.3, 0.1, hl) * (1.0 - uBurst);
+    wp.xy += normalize(hd + 1e-5) * hf * 0.02; // ponytail: 0.3 = radius, 0.02 = push, 0.6 = 40% of particles
+    wp.z += hf * 0.012;
     vec4 mv = viewMatrix * wp;
     vDepth = clamp((-mv.z - 2.0) / 2.0, 0.0, 1.0); // 0 near, 1 far
     // shading: key light + rim, so contours and features read
@@ -251,12 +260,16 @@ function Bust() {
       uSize: { value: 2.2 * dpr },
       uTime: { value: 0 },
       uBurst: { value: 0 },
+      uMouse: { value: new THREE.Vector2(9, 9) },
     }),
     [dpr]
   );
 
-  useFrame(({ clock }) => {
+  const target = useMemo(() => new THREE.Vector2(), []);
+  useFrame(({ clock, pointer, viewport }) => {
     material.current.uniforms.uTime.value = clock.elapsedTime;
+    target.set((pointer.x * viewport.width) / 2, (pointer.y * viewport.height) / 2);
+    material.current.uniforms.uMouse.value.lerp(target, 0.1); // smoothing
     material.current.uniforms.uBurst.value = scroll.v;
   });
 
