@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { MeshSurfaceSampler } from "three/examples/jsm/math/MeshSurfaceSampler.js";
@@ -15,6 +15,8 @@ const NOSE = { x: 0, y: 0.1, rx: 0.2, ry: 0.28, keep: 0.35 };
 
 const vertexShader = /* glsl */ `
   uniform float uSize;
+  uniform float uTime;
+  uniform float uBurst; // 0..1 scroll progress
   attribute vec3 aLitNormal;
   attribute float aFeature;
   attribute float aSeam;
@@ -26,8 +28,22 @@ const vertexShader = /* glsl */ `
   varying float vLight;
   varying float vFeature;
   void main() {
-    vec3 p = position;
-    vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0);
+    // tiny per-particle shimmer (~0.15% of head height) so the cloud feels alive and volumetric
+    vec3 p = position + 0.001725 * vec3(
+      sin(uTime * 0.9 + position.y * 40.0 + position.z * 17.0),
+      cos(uTime * 0.8 + position.x * 40.0 + position.z * 23.0),
+      sin(uTime * 0.7 + position.x * 31.0 + position.y * 19.0)
+    );
+    // scroll burst: every particle flies up and out, staggered by a per-particle random, accelerating
+    vec3 rnd = fract(sin(vec3(
+      dot(position, vec3(127.1, 311.7, 74.7)),
+      dot(position, vec3(269.5, 183.3, 246.1)),
+      dot(position, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+    float t = clamp((uBurst - rnd.z * 0.35) / 0.65, 0.0, 1.0);
+    vec3 dir = vec3((rnd.x - 0.5) * 1.6, 0.9 + rnd.y * 1.6, (rnd.z - 0.5) * 1.6); // mostly world-up
+    vec4 wp = modelMatrix * vec4(p, 1.0);
+    wp.xyz += dir * t * t * 3.5;
+    vec4 mv = viewMatrix * wp;
     vDepth = clamp((-mv.z - 2.0) / 2.0, 0.0, 1.0); // 0 near, 1 far
     // shading: key light + rim, so contours and features read
     // lit with a neighbourhood-smoothed normal: light flows across the face's planes instead of flickering per triangle
@@ -76,9 +92,24 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
+// smoothed scroll progress, 0 at the top to 1 after two screens of scrolling
+const scroll = { v: 0 };
+
+// zoom into the burst: pull the camera in along its current view direction as you scroll
+function ScrollRig() {
+  const camera = useThree((s) => s.camera);
+  useFrame(() => {
+    const target = Math.min(1, window.scrollY / (window.innerHeight * 2));
+    scroll.v += (target - scroll.v) * 0.08; // ponytail: 0.08 = smoothing
+    camera.position.setLength(THREE.MathUtils.lerp(3, 0.6, scroll.v ** 1.5)); // ponytail: 3 -> 0.6 = zoom depth
+  });
+  return null;
+}
+
 function Bust() {
   const { scene } = useGLTF("/models/face.glb");
   const points = useRef<THREE.Points>(null!);
+  const material = useRef<THREE.ShaderMaterial>(null!);
   const dpr = useThree((s) => s.gl.getPixelRatio());
 
   const { positions, lit, features, seam, conv } = useMemo(() => {
@@ -218,9 +249,16 @@ function Bust() {
   const uniforms = useMemo(
     () => ({
       uSize: { value: 2.2 * dpr },
+      uTime: { value: 0 },
+      uBurst: { value: 0 },
     }),
     [dpr]
   );
+
+  useFrame(({ clock }) => {
+    material.current.uniforms.uTime.value = clock.elapsedTime;
+    material.current.uniforms.uBurst.value = scroll.v;
+  });
 
   return (
     <points ref={points} rotation={[0.35, -0.8, 0.09]}> {/* 3/4 profile, head tipped ~5deg forward (z) so the gaze sits slightly low */}
@@ -232,6 +270,7 @@ function Bust() {
         <bufferAttribute attach="attributes-aConv" args={[conv, 1]} />
       </bufferGeometry>
       <shaderMaterial
+        ref={material}
         uniforms={uniforms}
         vertexShader={vertexShader}
         fragmentShader={fragmentShader}
@@ -243,12 +282,17 @@ function Bust() {
 useGLTF.preload("/models/face.glb");
 
 export default function PointBust() {
+  // touch drag would block page scrolling (OrbitControls sets touch-action: none), so orbit is mouse-only
+  const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   return (
-    <div style={{ width: "100%", height: "100vh", background: "#000" }}>
-      <Canvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 3]}>
-        <Bust />
-        <OrbitControls enablePan={false} enableDamping minDistance={1.5} maxDistance={6} />
-      </Canvas>
+    <div style={{ height: "400vh", background: "#000" }}>
+      <div style={{ position: "sticky", top: 0, width: "100%", height: "100vh" }}>
+        <Canvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 3]}>
+          <Bust />
+          <ScrollRig />
+          <OrbitControls enablePan={false} enableZoom={false} enableRotate={!touch} enableDamping minDistance={0.3} maxDistance={6} />
+        </Canvas>
+      </div>
     </div>
   );
 }

@@ -6,8 +6,9 @@ All look changes live in `src/PointBust.tsx` (shaders + point sampling). `public
 - 200,000 points are sampled on the mesh surface with a seeded PRNG, so every reload gives the same dots.
 - Dots are opaque, hard-edged, whole-pixel discs (min 2px). No transparency, no additive blending.
 - Brightness is carried in colour. Near dots are brighter and paler; far dots are dimmer and bluer.
-- Click and drag to orbit (no pan, zoom 1.5 to 6). Head sits at a 3/4 angle, tipped slightly down.
-- No hover effect and no particle movement (both removed on request).
+- Click and drag to orbit with the mouse (no pan; wheel zoom is off so the page can scroll; touch devices scroll instead of orbiting). Head sits at a 3/4 angle, tipped slightly down.
+- No hover effect. A very small per-particle shimmer (0.001725) gives the cloud depth.
+- **Scroll burst:** the page is 400vh with a sticky canvas. Over the first two screens of scrolling, every particle flies up and out (staggered, accelerating; `uBurst` in the vertex shader) while the camera zooms from 3 to 0.6 units (`ScrollRig`).
 
 ## Shading (what makes features read)
 - **Lighting:** wrapped key light on a neighbourhood-smoothed normal, a cool fill from the right, and a rim term.
