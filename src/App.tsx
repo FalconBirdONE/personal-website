@@ -1,5 +1,10 @@
 import PointBust from "./PointBust";
+import Hud from "./Hud";
 
 export default function App() {
-  return <PointBust />;
+  return (
+    <PointBust>
+      <Hud />
+    </PointBust>
+  );
 }

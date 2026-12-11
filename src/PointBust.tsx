@@ -1,8 +1,10 @@
-import { useMemo, useRef } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useMemo, useRef, type ReactNode } from "react";
+import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { MeshSurfaceSampler } from "three/examples/jsm/math/MeshSurfaceSampler.js";
+import { BUST_Y, resetView, ui } from "./ui";
+import Ring from "./Ring";
 
 const COUNT = 200000;
 // lips region in normalized head space (2 units tall, y up, +z faces camera before rotation)
@@ -12,12 +14,36 @@ const LIPS = { x: 0, y: -0.27, rx: 0.28, ry: 0.14, seamW: 0.006 }; // seamW: hal
 // cheeks (mirrored on |x|): extra mid-scale convexity so cheekbone, cheek hollow and jaw line each get their own soft shading
 const CHEEK = { x: 0.42, y: -0.03, rx: 0.26, ry: 0.32 };
 const NOSE = { x: 0, y: 0.1, rx: 0.2, ry: 0.28, keep: 0.35 };
+// dot size per drawing-buffer pixel of height. Browser zoom changes devicePixelRatio but not the drawing buffer
+// (CSS height * dpr = physical pixels), so tying size to the buffer keeps the dots-to-face ratio fixed at every zoom.
+// ponytail: calibrated so a 1720px-tall buffer (MacBook Retina window at 100%) matches the old 2.2 * dpr look
+const SIZE = 4.4 / 1720;
+// on-screen bust size: the camera backs off by 1/BUST and the depth tint divides it back out, so only the size changes
+const BUST = 0.68; // ponytail: 1 = original size; the name ring (world space) scales with it
+const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+// low-power fallback (half the particles, same seeded set so the shading stays put): only on a real signal,
+// a touch-first device that reports little memory. Never on a laptop/desktop.
+const COARSE = window.matchMedia("(pointer: coarse)").matches;
+const LOW_POWER = COARSE && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+const mobileMq = window.matchMedia("(max-width: 767px)");
 
 const vertexShader = /* glsl */ `
   uniform float uSize;
   uniform float uTime;
   uniform float uBurst; // 0..1 scroll progress
-  uniform vec2 uMouse; // cursor in world space
+  uniform vec2 uMouse; // cursor, view space at the bust's depth
+  uniform float uMorph; // 0 home (centre) .. 1 docked (left / top on mobile)
+  uniform float uScale; // docked bust scale
+  uniform vec2 uShift; // docked bust offset, view space
+  uniform mat4 uDock; // docked head rotation: the re-formed face turns to look at the card
+  uniform vec2 uFocus; // eased hover lean direction
+  uniform float uReduced; // prefers-reduced-motion: crossfade instead of flying
+  uniform float uRes; // capped dpr / real dpr (<= 1 when the dpr cap lowers the resolution)
+  varying float vTint;
+  attribute float aSeed;
+  attribute vec3 aDir;
+  varying float vFlight;
+  varying float vFade;
   attribute vec3 aLitNormal;
   attribute float aFeature;
   attribute float aSeam;
@@ -44,19 +70,50 @@ const vertexShader = /* glsl */ `
     vec3 dir = vec3((rnd.x - 0.5) * 1.6, 0.9 + rnd.y * 1.6, (rnd.z - 0.5) * 1.6); // mostly world-up
     vec4 wp = modelMatrix * vec4(p, 1.0);
     wp.xyz += dir * t * t * 3.5;
+    vec4 mv = viewMatrix * wp;
+    // navigation offset, in view space so it is independent of where the camera has orbited. The whole bust moves
+    // as one; uMorph is the GSAP master tween (power3.inOut), so the bust's screen velocity is that curve exactly.
+    vec3 c0 = (viewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; // bust centre
+    vec3 md = (viewMatrix * uDock * vec4(p, 1.0)).xyz; // same particle, in the docked (card-facing) head
+    vec3 goal = c0 + (md - c0) * uScale + vec3(uShift, 0.0);
+    // navigation: the face comes apart in layers and re-forms at the docked spot. It sweeps across the face along the
+    // direction of travel (right to left when moving left, bottom to top when moving up); the part nearest the destination leaves
+    // first and lands first, so the new face builds from its leading edge while the old one peels off its back.
+    // uMorph is linear (GSAP ease "none"); each particle eases its own flight. Reversing uMorph plays it backwards,
+    // which is again "nearest layer to the destination first".
+    vec2 sd = normalize(uShift + vec2(1e-5, 0.0));
+    float o = clamp(0.5 + dot(mv.xy - c0.xy, sd) * 0.55, 0.0, 1.0); // 1 = leading edge
+    o += (aSeed - 0.5) * 0.12; // continuous sweep, no cut layers; 0.12 = soft, overlapping front (no gaps)
+    float e = smoothstep(0.0, 1.0, clamp((uMorph - (1.0 - o) * 0.5) / 0.5, 0.0, 1.0)); // 0.5 = each layer's flight share
+    vFlight = sin(3.14159 * e) * (1.0 - uReduced);
+    vec2 perp = vec2(-sd.y, sd.x);
+    // no bulge toward the camera: perspective would fan the stream out vertically again; depth scatter only
+    vec3 q = mix(mv.xyz, goal, e) + vec3(aDir.xy * 0.08, aDir.z * 0.2) * vFlight; // ponytail: 0.08 scatter, 0.2 depth
+    // squeeze across the travel toward the line between the two bust centres (particles may overlap, it's 3D)
+    vec2 path = c0.xy + uShift * e;
+    q.xy -= perp * dot(q.xy - path, perp) * 0.55 * vFlight; // ponytail: 0.55 = how tight the stream gets (1 = a line)
+    // reduced motion: no flight, just fade out at home and back in at the docked spot
+    q = mix(q, mix(mv.xyz, goal, step(0.5, uMorph)), uReduced);
+    vFade = mix(1.0, abs(1.0 - 2.0 * uMorph), uReduced);
+    // hover lean toward a nav node, only at home; seed-varied so the cloud stretches a little rather than sliding
+    q.xy += uFocus * (0.02 + 0.04 * aSeed) * (1.0 - uMorph) * (1.0 - uReduced);
+    // ...and the particles on that side tint toward the accent
+    vTint = smoothstep(0.0, 0.7, dot(q.xy - c0.xy, uFocus)) * 0.45 * (1.0 - uMorph);
     // hover: only ~40% of the particles near the cursor drift slightly away, and the push is zero at the
     // cursor itself (rises with distance, fades at the edge), so no empty spot opens under the pointer
-    vec2 hd = wp.xy - uMouse;
+    vec2 hd = q.xy - uMouse;
     float hl = length(hd);
     float hpick = step(0.6, fract(sin(dot(position, vec3(41.3, 17.9, 29.1))) * 43758.5453));
-    float hf = hpick * smoothstep(0.0, 0.1, hl) * smoothstep(0.3, 0.1, hl) * (1.0 - uBurst);
-    wp.xy += normalize(hd + 1e-5) * hf * 0.02; // ponytail: 0.3 = radius, 0.02 = push, 0.6 = 40% of particles
-    wp.z += hf * 0.012;
-    vec4 mv = viewMatrix * wp;
-    vDepth = clamp((-mv.z - 2.0) / 2.0, 0.0, 1.0); // 0 near, 1 far
+    float hf = hpick * smoothstep(0.0, 0.1, hl) * smoothstep(0.3, 0.1, hl) * (1.0 - uBurst) * (1.0 - vFlight) * (1.0 - uReduced);
+    q.xy += normalize(hd + 1e-5) * hf * 0.02; // ponytail: 0.3 = radius, 0.02 = push, 0.6 = 40% of particles
+    q.z += hf * 0.012;
+    mv = vec4(q, 1.0);
+    // 0 near, 1 far; divided by the portrait fit factor (same as ScrollRig) so a backed-off camera keeps the same tint
+    float fit = max(1.0, 0.95 * projectionMatrix[0][0] / projectionMatrix[1][1]) / ${BUST.toFixed(3)};
+    vDepth = clamp((-mv.z / fit - 2.0) / 2.0, 0.0, 1.0);
     // shading: key light + rim, so contours and features read
     // lit with a neighbourhood-smoothed normal: light flows across the face's planes instead of flickering per triangle
-    vec3 n = normalize(mat3(viewMatrix) * mat3(modelMatrix) * aLitNormal);
+    vec3 n = normalize(mat3(viewMatrix) * mix(mat3(modelMatrix) * aLitNormal, mat3(uDock) * aLitNormal, e)); // GLSL has no mix() for matrices
     // wrapped key (soft terminator): gradual falloff into shadow, no hard edge
     float w = clamp(dot(n, normalize(vec3(-0.5, 0.6, 0.8))) * 0.6 + 0.4, 0.0, 1.0);
     float key = w * w;
@@ -68,8 +125,19 @@ const vertexShader = /* glsl */ `
     vConv = aConv;
     vY = position.y;
     // whole device pixels (min 2) so every dot has crisp, definite edges
-    gl_PointSize = max(2.0, floor(uSize * mix(1.6, 0.5, vDepth) * (1.0 + aFeature * 0.3 + aSeam * 0.15) / -mv.z + 0.5));
+    // uSize is in drawing-buffer pixels per unit and already scales with the buffer height (zoom invariant)
+    float ps = uSize * mix(1.0, uScale, e) * mix(1.6, 0.5, vDepth) * (1.0 + aFeature * 0.3 + aSeam * 0.15) / -mv.z;
+    // The camera sits 1/BUST further back, so ps is already scaled down. Take the whole-pixel size (min 2) this dot
+    // had at the original bust size and scale it by BUST. Whole pixels can't represent the fraction, so pick the
+    // larger/smaller size (or, below 2px, drop the dot) per particle so the covered area, and the look, match.
+    // (the docked bust's scale and a dpr-capped, lower-resolution buffer go through the same correction)
+    float k = ${BUST.toFixed(3)} * mix(1.0, uScale, e) * uRes;
+    float s0 = max(2.0, floor(ps / k + 0.5)) * k;
+    float lo = max(2.0, floor(s0));
+    float pr = fract(sin(dot(position, vec3(63.7, 21.3, 91.1))) * 43758.5453);
+    gl_PointSize = pr < (s0 * s0 - lo * lo) / (2.0 * lo + 1.0) ? lo + 1.0 : lo;
     gl_Position = projectionMatrix * mv;
+    if (pr > s0 * s0 / 4.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // only bites when s0 < 2
     // skin going inward (hollows) is sparser, by geometry rather than by lighting: thin out up to 35% of the dots there
     float h = fract(sin(dot(position, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     if (h < max(-aConv, 0.0) * 0.35) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -83,6 +151,9 @@ const fragmentShader = /* glsl */ `
   varying float vSeam;
   varying float vConv;
   varying float vY;
+  varying float vFlight;
+  varying float vFade;
+  varying float vTint;
   void main() {
     float d = length(gl_PointCoord - 0.5);
     if (d > 0.5) discard; // hard-edged solid disc
@@ -95,22 +166,46 @@ const fragmentShader = /* glsl */ `
     c = mix(c, vec3(0.5, 0.7, 1.0), smoothstep(0.2, 1.0, vY) * 0.08);
     c = mix(c, vec3(0.3, 1.0, 0.8), smoothstep(-0.2, -0.8, vY) * 0.08);
     c = mix(c, vec3(1.0), vSeam * 0.85);
+    c = mix(c, vec3(0.486, 0.722, 1.0), vTint); // accent #7CB8FF, from hovering a nav label
     // opaque particles: brightness lives in the colour, not alpha
     float b = mix(0.78, 0.42, vDepth) * vLight * (1.0 + vFeature * 0.5 + vSeam * 1.5) * clamp(1.0 + vConv * 0.45, 0.78, 1.3);
-    gl_FragColor = vec4(c * clamp(b, 0.2, 1.0), 1.0); // 0.2 floor: shadowed / far-side dots stay visible, no dark 'holes'
+    b *= 1.0 + vFlight * 0.1; // slightly brighter in flight; the clamp below still caps it (opaque, no additive build-up)
+    gl_FragColor = vec4(c * clamp(b, 0.2, 1.0) * 0.8 * vFade, 1.0); // 0.8: overall dimmer, the name ring leads // 0.2 floor: shadowed / far-side dots stay visible, no dark 'holes'
   }
 `;
 
 // smoothed scroll progress, 0 at the top to 1 after two screens of scrolling
 const scroll = { v: 0 };
 
-// zoom into the burst: pull the camera in along its current view direction as you scroll
+// zoom into the burst: pull the camera in along its current view direction as you scroll.
+// Also: gentle, clamped pan; reset view (ui.reset) eases the camera back to the default pose.
+const off = new THREE.Vector3();
+const home = new THREE.Vector3(0, 0, 1);
+type Controls = { target: THREE.Vector3; update(): void };
 function ScrollRig() {
-  const camera = useThree((s) => s.camera);
-  useFrame(() => {
-    const target = Math.min(1, window.scrollY / (window.innerHeight * 2));
-    scroll.v += (target - scroll.v) * 0.08; // ponytail: 0.08 = smoothing
-    camera.position.setLength(THREE.MathUtils.lerp(3, 0.6, scroll.v ** 1.5)); // ponytail: 3 -> 0.6 = zoom depth
+  useFrame(({ camera, controls }, dt) => {
+    const c = controls as unknown as Controls | null;
+    const target = c ? c.target : new THREE.Vector3();
+    target.clampLength(0, 0.35); // ponytail: pan limit, keeps the bust on screen
+    const goal = Math.min(1, window.scrollY / (window.innerHeight * 2));
+    scroll.v += (goal - scroll.v) * 0.08; // ponytail: 0.08 = smoothing
+    // portrait screens: back the camera off so the head fits the width (aspect doesn't change with browser zoom)
+    const fit = Math.max(1, 0.95 / (camera as THREE.PerspectiveCamera).aspect) / BUST;
+    off.subVectors(camera.position, target);
+    if (ui.reset) {
+      const a = 1 - Math.exp(-dt * 5);
+      target.lerp(origin, a);
+      off.normalize().lerp(home, a);
+      if (off.angleTo(home) < 0.005 && target.length() < 0.002) ui.reset = false;
+    }
+    off.setLength(THREE.MathUtils.lerp(3, 0.6, scroll.v ** 1.5) * fit); // ponytail: 3 -> 0.6 = zoom depth
+    camera.position.addVectors(target, off);
+    // landing framing: aim a little below the bust so it sits at BUST_Y, leaving room for the name ring under it.
+    // Docked (panel open) the aim returns to the bust itself, so the docked pose is unchanged.
+    const tan = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
+    const lift = 2 * (0.5 - BUST_Y) * off.length() * tan * (1 - ui.morph);
+    camera.lookAt(target.x, target.y - lift, target.z);
+    ui.lookY = target.y - lift;
   });
   return null;
 }
@@ -119,9 +214,8 @@ function Bust() {
   const { scene } = useGLTF("/models/face.glb");
   const points = useRef<THREE.Points>(null!);
   const material = useRef<THREE.ShaderMaterial>(null!);
-  const dpr = useThree((s) => s.gl.getPixelRatio());
 
-  const { positions, lit, features, seam, conv } = useMemo(() => {
+  const { positions, lit, features, seam, conv, seeds, dirs } = useMemo(() => {
     scene.updateMatrixWorld(true);
     let mesh: THREE.Mesh | undefined;
     scene.traverse((o) => {
@@ -252,35 +346,70 @@ function Bust() {
       feat[i] *= k;
       conv[i] *= k;
     }
-    return { positions: arr, lit, features: feat, seam, conv };
+    // navigation morph: per-particle stagger seed and burst direction (random unit vector)
+    const seeds = new Float32Array(COUNT);
+    const dirs = new Float32Array(COUNT * 3);
+    for (let i = 0; i < COUNT; i++) {
+      seeds[i] = rand();
+      v.randomDirection().toArray(dirs, i * 3);
+    }
+    return { positions: arr, lit, features: feat, seam, conv, seeds, dirs };
   }, [scene]);
 
   const uniforms = useMemo(
     () => ({
-      uSize: { value: 2.2 * dpr },
+      uSize: { value: 0 },
       uTime: { value: 0 },
       uBurst: { value: 0 },
       uMouse: { value: new THREE.Vector2(9, 9) },
+      uMorph: { value: 0 },
+      uScale: { value: 1 },
+      uShift: { value: new THREE.Vector2() },
+      uDock: { value: new THREE.Matrix4() },
+      uFocus: { value: new THREE.Vector2() },
+      uReduced: { value: 0 },
+      uRes: { value: 1 },
     }),
-    [dpr]
+    []
   );
 
   const target = useMemo(() => new THREE.Vector2(), []);
-  useFrame(({ clock, pointer, viewport }) => {
-    material.current.uniforms.uTime.value = clock.elapsedTime;
-    target.set((pointer.x * viewport.width) / 2, (pointer.y * viewport.height) / 2);
-    material.current.uniforms.uMouse.value.lerp(target, 0.1); // smoothing
-    material.current.uniforms.uBurst.value = scroll.v;
+  useFrame(({ clock, pointer, viewport, size, camera }, dt) => {
+    const u = material.current.uniforms;
+    const reduced = reducedMq.matches;
+    if (!reduced) u.uTime.value = clock.elapsedTime; // reduced motion: shimmer frozen
+    // read every frame, so window resizes and dpr changes (zoom, moving displays) apply without a remount
+    u.uSize.value = SIZE * size.height * viewport.dpr;
+    u.uRes.value = viewport.dpr / window.devicePixelRatio;
+    const vp = viewport.getCurrentViewport(camera, origin); // world units visible at the bust's depth
+    target.set((pointer.x * vp.width) / 2, (pointer.y * vp.height) / 2);
+    u.uMouse.value.lerp(target, 0.1); // smoothing
+    u.uBurst.value = scroll.v;
+    // ui.morph is tweened by the HUD's GSAP master timeline; just read it
+    u.uMorph.value = ui.morph;
+    u.uReduced.value = reduced ? 1 : 0;
+    // docked: same size, centred in the left 56% of the screen; on mobile, centred in the top 45%
+    const mobile = mobileMq.matches;
+    u.uScale.value = mobile ? 0.9 : 1;
+    u.uShift.value.set(mobile ? 0 : -0.22 * vp.width * ui.side, mobile ? 0.275 * vp.height : 0);
+    // the home pose looks screen-left; docked left of a right-hand card, mirror it so the face turns to the card
+    const look = mobile ? HOME : ui.side > 0 ? MIRROR : HOME;
+    u.uDock.value.makeRotationFromEuler(look);
+    // bust centre on screen (CSS px), for the timing check in ?debug=timeline
+    ui.bustX = size.width * (0.5 + (u.uShift.value.x * ui.morph) / vp.width);
+    u.uFocus.value.lerp(reduced ? zero : ui.focus, 1 - Math.exp(-dt * 4));
   });
 
   return (
-    <points ref={points} rotation={[0.35, -0.8, 0.09]}> {/* 3/4 profile, head tipped ~5deg forward (z) so the gaze sits slightly low */}
-      <bufferGeometry>
+    <points ref={points} rotation={HOME}> {/* 3/4 profile, head tipped ~5deg forward (z) so the gaze sits slightly low */}
+      <bufferGeometry drawRange={{ start: 0, count: LOW_POWER ? COUNT / 2 : COUNT }}>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-aLitNormal" args={[lit, 3]} />
         <bufferAttribute attach="attributes-aFeature" args={[features, 1]} />
         <bufferAttribute attach="attributes-aSeam" args={[seam, 1]} />
         <bufferAttribute attach="attributes-aConv" args={[conv, 1]} />
+        <bufferAttribute attach="attributes-aSeed" args={[seeds, 1]} />
+        <bufferAttribute attach="attributes-aDir" args={[dirs, 3]} />
       </bufferGeometry>
       <shaderMaterial
         ref={material}
@@ -292,20 +421,44 @@ function Bust() {
   );
 }
 
+const origin = new THREE.Vector3();
+const HOME = new THREE.Euler(0.35, -0.8, 0.09);
+const MIRROR = new THREE.Euler(0.35, 0.8, -0.09);
+const zero = new THREE.Vector2();
+
 useGLTF.preload("/models/face.glb");
 
-export default function PointBust() {
-  // touch drag would block page scrolling (OrbitControls sets touch-action: none), so orbit is mouse-only
-  const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+// children: page overlay (the HUD), laid over the first screen so it scrolls away with it
+export default function PointBust({ children }: { children?: ReactNode }) {
   return (
-    <div style={{ height: "400vh", background: "#000" }}>
-      <div style={{ position: "sticky", top: 0, width: "100%", height: "100vh" }}>
-        <Canvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 3]}>
+    <div style={{ position: "relative", height: "400vh" }}>
+      <div
+        className="stage"
+        role="img"
+        aria-label="Interactive 3D particle portrait of Shardul Shinde. Drag to rotate, double-click to reset the view."
+        onDoubleClick={resetView}
+      >
+        <div className="grain" aria-hidden="true" />
+        {/* dpr: follow the screen on desktop. Browser zoom raises devicePixelRatio while shrinking the CSS size, so
+            the buffer stays at the screen's physical resolution (no extra cost vs 100%); a cap below the real ratio
+            makes the browser upscale the canvas, which is what made the dots larger, softer and paler. Touch devices
+            keep a cap of 2 for battery/fill-rate. uRes covers whatever the cap still clips. */}
+        <Canvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, COARSE ? 2 : 4]} fallback={<p>A 3D particle portrait of Shardul Shinde.</p>}>
           <Bust />
+          <Ring />
           <ScrollRig />
-          <OrbitControls enablePan={false} enableZoom={false} enableRotate={!touch} enableDamping minDistance={0.3} maxDistance={6} />
+          {/* zoom is the page scroll, so no wheel zoom; polar limits keep the face from flipping over */}
+          <OrbitControls
+            makeDefault
+            enableZoom={false}
+            enableDamping
+            panSpeed={0.4}
+            minPolarAngle={Math.PI * 0.3}
+            maxPolarAngle={Math.PI * 0.7}
+          />
         </Canvas>
       </div>
+      {children}
     </div>
   );
 }

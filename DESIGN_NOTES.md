@@ -39,7 +39,7 @@ All look changes live in `src/PointBust.tsx` (shaders + point sampling). `public
 - Hover push-away, then hover turning dots white, then no hover at all.
 - Red/coral lips (disliked). Rings around the eyes, and a painted iris/catchlight (reverted). The mesh has no iris, so gaze cannot be set.
 - Cell-averaged shading and `Math.random` sampling (caused moving square patches).
-- Vite devtools removal (reverted, still installed).
+- Vite devtools (removed).
 
 ## Known limits
 - The mesh has no texture or vertex colours, so skin tone, eye colour and hair colour cannot be shown. Everything comes from shape.
