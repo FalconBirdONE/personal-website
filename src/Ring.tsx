@@ -7,10 +7,10 @@ import { ui } from "./ui";
 const RING_TURN_SECONDS = 75; // one full turn (the straight line scrolls at the same rate); reduced motion: stopped
 // ponytail: placement eyeballed against the bust in screenshots (head is 2 units tall, centred on the origin)
 const RADIUS = 1.15;
-const BAND = 0.15; // text height, world units
+const BAND = 0.167; // text height, world units
 const Y = -0.8; // the bust's base: front arc below the chin, back arc behind the head
 const FRONT = 0.92, BACK = 0.16; // opacity of the near / far half: the front reads first
-const TILT = 0.06; // front edge dipped a touch so the near arc opens toward the viewer
+const TILT = -0.16; // radians; negative lifts the front edge: the ring reads flatter, closer to the jaw line (0 = level)
 const EXPAND = 1.3; // ring (and text) scale once it has risen to the top
 const TOP = 0.86; // line height on screen: fraction of the half-viewport above the centre (~7% from the top)
 // phases along ui.ring (0..1, linear in time, tweened by the HUD):
