@@ -68,7 +68,94 @@ button { font: inherit; color: inherit; }
 
 /* overlay: lets drags through to the canvas; only real controls take the pointer */
 .hud { pointer-events: none; }
-.hud button { pointer-events: auto; }
+.hud button, .hud input { pointer-events: auto; }
+/* load-in: the overlay waits for the bust, then comes in as the face finishes assembling */
+:root:not([data-ready]) .hud > :not(h1) { visibility: hidden; }
+:root[data-ready] .hud > :not(h1) { animation: hud-in 0.8s var(--ease-out) 1.6s backwards; } /* backwards only: hover/hide transitions keep working */
+@keyframes hud-in { from { opacity: 0; } }
+
+/* search: a glass pill, top centre. The dot is a single particle, breathing; it lights up on focus.
+   --p (0..1, set every frame from ui.rise) collapses it into a round icon at the top left, under the title bar,
+   in step with the name ring rising into that bar. Everything below is a straight blend on --p. */
+.search {
+  --p: 0;
+  --w: min(440px, 100% - 2 * var(--m) - 220px);
+  --top-collapsed: 12.5vh; /* just under the title bar (~7% from the top, ~6% tall) */
+  position: fixed;
+  z-index: 4;
+  top: calc(var(--mt) * (1 - var(--p)) + var(--top-collapsed) * var(--p));
+  left: calc(50% * (1 - var(--p)) + var(--ml) * var(--p));
+  translate: calc(-50% * (1 - var(--p))) 0;
+  width: calc(var(--w) + (42px - var(--w)) * var(--p));
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px 0 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 999px;
+  /* the glass fades out with --p: collapsed, only the icon is left */
+  border: 1px solid rgba(255, 255, 255, calc(0.08 * (1 - var(--p))));
+  background: rgba(255, 255, 255, calc(0.04 * (1 - var(--p))));
+  backdrop-filter: blur(calc(16px * (1 - var(--p)))) saturate(calc(100% + 40% * (1 - var(--p))));
+  -webkit-backdrop-filter: blur(calc(16px * (1 - var(--p)))) saturate(calc(100% + 40% * (1 - var(--p))));
+  transition: border-color 0.2s var(--ease-out), background-color 0.2s var(--ease-out), box-shadow 0.5s var(--ease-out);
+}
+.search > :not(.search-icon, .search-ring) { opacity: calc(1 - var(--p) * 2.5); } /* contents leave in the first 40% */
+.search.collapsed > :not(.search-icon) { visibility: hidden; }
+.search-icon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 40px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+  opacity: calc(var(--p) * 2.5 - 1.5); /* icon arrives in the last 40% */
+  visibility: hidden;
+  transition: color 0.2s var(--ease-out);
+}
+.search.collapsed .search-icon { visibility: visible; }
+.search-icon:hover { color: var(--accent); }
+.search:not(.collapsed):hover { border-color: rgba(255, 255, 255, 0.14); }
+/* focus: an accent line draws itself around the pill, then the pill glows. Blur undraws it. */
+.search-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.search-ring rect {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2; /* half is clipped by the pill's rounded edge: a crisp 1px line on the inside */
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: stroke-dashoffset 0.8s var(--ease-in-out), opacity 0.3s var(--ease-out);
+}
+.search:focus-within .search-ring rect { stroke-dashoffset: 0; opacity: 1; }
+.search:focus-within { background: rgba(255, 255, 255, 0.06); box-shadow: 0 0 24px rgba(124, 184, 255, 0.16); transition-delay: 0s, 0s, 0.55s; }
+/* the dot breathes in its colour, not opacity: opacity belongs to the collapse fade */
+.search-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; animation: dot-breathe 2.4s ease-in-out infinite; }
+.search:focus-within .search-dot { animation: dot-breathe-accent 1.2s ease-in-out infinite; }
+@keyframes dot-breathe { 0%, 100% { background: rgba(255, 255, 255, 0.25); } 50% { background: rgba(255, 255, 255, 0.8); } }
+@keyframes dot-breathe-accent { 0%, 100% { background: rgba(124, 184, 255, 0.4); } 50% { background: var(--accent); } }
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: 11px;
+}
+.search input::placeholder { color: var(--faint); }
+.search input::-webkit-search-cancel-button { display: none; }
+.search kbd { flex: none; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); font-size: 10px; letter-spacing: 0.04em; }
 
 .reset {
   position: fixed;
@@ -86,7 +173,49 @@ button { font: inherit; color: inherit; }
 }
 .reset::before { content: "↺"; margin-right: 8px; font-size: 12px; letter-spacing: 0; }
 .reset:hover, .reset:focus-visible { color: var(--accent); opacity: 1; }
+/* scroll hint: a faint light runs up both screen edges, bottom to top, like the page moving up under a scroll */
+.scroll-hint { position: fixed; inset: 0; z-index: 2; pointer-events: none; transition: opacity 0.6s var(--ease-out); }
+.scroll-hint.gone { opacity: 0; }
+.edge { position: absolute; top: 0; bottom: 0; width: 190px; overflow: hidden; }
+.edge.l { left: 0; }
+.edge.r { right: 0; scale: -1 1; } /* mirrored: the glow always hugs the outer edge */
+.edge::before, .edge::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 65vh;
+  top: 100%;
+  /* bright at the screen edge, fading inward; soft at both ends of the travel */
+  background:
+    linear-gradient(to right, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 75%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px);
+  mask: linear-gradient(to bottom, transparent, #000 45%, #000 55%, transparent);
+  translate: 0 0;
+  opacity: 0;
+}
+/* starts at the loader hand-over (html[data-ready]), so its clock begins at the phase PointBust measured */
+:root[data-ready] .edge::before, :root[data-ready] .edge::after { animation: edge-rise 3s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+/* two bands half a cycle apart: a pulse every 1.5s, each still taking ~2s to climb the screen.
+   --hint-phase (set when the loader hands over) puts the first band exactly where the loader's edge light was */
+:root[data-ready] .edge::after { animation-delay: calc(-1 * var(--hint-phase, 0s)); }
+:root[data-ready] .edge::before { animation-delay: calc(-1.5s - var(--hint-phase, 0s)); }
+@keyframes edge-rise {
+  0% { translate: 0 0; opacity: 0; }
+  11.5% { opacity: 1; }
+  53.7% { opacity: 0.8; }
+  65.2%, 100% { translate: 0 calc(-100vh - 65vh); opacity: 0; } /* the climb (~1.96s, same speed as before), then rest */
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-dot, .search:focus-within .search-dot { animation: none; background: rgba(255, 255, 255, 0.5); }
+  .search-ring rect { transition: opacity 0.2s; }
+  :root[data-ready] .edge::after { animation: none; top: 30vh; opacity: 0.5; }
+  .edge::before { display: none; }
+}
+
 @media (max-width: 767px) {
   :root { --m: 16px; }
-  .reset { right: auto; left: 50%; translate: -50% 0; }
+  .reset { top: auto; bottom: var(--mb); right: auto; left: 50%; translate: -50% 0; } /* the search bar owns the top */
+  .search { --w: calc(100% - 2 * var(--m)); }
+  .search kbd { display: none; } /* no keyboard shortcut on phones */
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { profile } from "./content";
-import { ui } from "./ui";
+import { HEAD_YAW, ui } from "./ui";
 
 const RING_TURN_SECONDS = 75; // one full turn (the straight line scrolls at the same rate); reduced motion: stopped
 // ponytail: placement eyeballed against the bust in screenshots (head is 2 units tall, centred on the origin)
@@ -12,8 +12,8 @@ const Y = -0.8; // the bust's base: front arc below the chin, back arc behind th
 const FRONT = 0.92, BACK = 0.16; // opacity of the near / far half: the front reads first
 const TILT = -0.16; // radians; negative lifts the front edge: the ring reads flatter, closer to the jaw line (0 = level)
 const EXPAND = 1.3; // ring (and text) scale once it has risen to the top
-const TOP = 0.86; // line height on screen: fraction of the half-viewport above the centre (~7% from the top)
-// phases along ui.ring (0..1, linear in time, tweened by the HUD):
+const TOP = 0.86; // line height on screen: fraction of the half-viewport above the centre (~7% from the top; the search bar has left for the corner)
+// phases along ui.ring (0..1, the first screen of scroll, set by the scroll rig in PointBust):
 const RISE_END = 0.85; // rises over the face to the top, expanding
 const EYES = 0.4; // ...passes the eyes here (= RING_LEAD / RING_DUR in Hud: the dissolve starts) and unravels,
 const FLAT = 0.8; // ...arriving at the top already a straight line
@@ -23,6 +23,11 @@ const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2); // = GSAP power3.inOut
 const aim = new THREE.Vector3();
+const fwd = new THREE.Vector3();
+const up = new THREE.Vector3();
+const title = new THREE.Vector3();
+const ringPos = new THREE.Vector3(0, Y, 0);
+const ringQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(TILT, HEAD_YAW, 0, "YXZ"));
 
 // One strip of text, bent in the vertex shader. Arc length is preserved: the strip is a circle of radius R that
 // opens up (its curvature going to 0) into a straight line through the ring's front point, so the letters never
@@ -117,20 +122,27 @@ export default function Ring() {
     if (!reducedMq.matches) u.uOffset.value += dt / RING_TURN_SECONDS;
     const rise = ease(clamp01(ui.ring / RISE_END));
     const unroll = ease(clamp01((ui.ring - EYES) / (FLAT - EYES)));
-    // top of the screen at the bust's depth, from wherever the camera is aimed right now
-    const dist = camera.position.distanceTo(aim.set(0, ui.lookY, 0));
-    const half = dist * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
+    // two poses, blended: the ring around the bust (world space, tilted about the head's own left-right axis), and
+    // the title bar, locked to the camera near the top edge, so orbiting and the burst's zoom never move or skew it
+    const d = camera.position.distanceTo(aim.set(0, ui.lookY, 0)) / ui.zoom; // landing distance: same size as the ring
+    const half = d * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
+    camera.getWorldDirection(fwd);
+    up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    title.copy(camera.position).addScaledVector(fwd, d).addScaledVector(up, half * TOP);
+    group.current.position.lerpVectors(ringPos, title, rise);
+    group.current.quaternion.slerpQuaternions(ringQ, camera.quaternion, unroll);
+    // the title bar draws over the flying particles and after the bust's see-through veil (renderOrder 1)
+    material.current.depthTest = unroll < 0.5;
+    group.current.children[0].renderOrder = unroll < 0.5 ? 0 : 2;
+    ui.rise = rise;
     const s = 1 + (EXPAND - 1) * rise;
-    group.current.position.y = THREE.MathUtils.lerp(Y, ui.lookY + half * TOP, rise);
-    group.current.rotation.x = TILT * (1 - unroll);
     u.uR.value = RADIUS * s;
     u.uBand.value = BAND * s;
     u.uUnroll.value = unroll;
-    // fades away as the landing's scroll burst zooms in
-    const o = Math.max(0, 1 - window.scrollY / (window.innerHeight * 0.4));
-    group.current.visible = o > 0.01;
-    u.uFront.value = FRONT * o;
-    u.uBack.value = BACK * o;
+    // load-in: the name appears once the face has mostly assembled
+    const shown = clamp01((0.4 - ui.intro) / 0.4);
+    u.uFront.value = FRONT * shown;
+    u.uBack.value = BACK * shown;
   });
 
   return (

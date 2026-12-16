@@ -4,10 +4,45 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#050505" />
     <title>Shardul Shinde</title>
-    <style>html,body{margin:0;background:#050505}</style>
+    <style>
+      html,body{margin:0;background:#050505}
+      /* loader: inline so it paints before any JS. A pre-rendered loop (model-src/render_loader.py, 3s): one particle
+         wave swells out from the centre dot; when it reaches the screen edges they light up like an outline, and the
+         light climbs the side edges exactly like the scroll hint, which takes over in phase (PointBust, --hint-phase).
+         The front is an ellipse with the video's aspect and the video is stretched to the viewport (fill), so it meets
+         all four edges at once on any screen; phones get a portrait render. Video decode runs off the main thread, so
+         it keeps playing while the particle cloud is built. It fades once the bust renders its first frame. */
+      .loader{position:fixed;inset:0;z-index:20;overflow:hidden;background:#050505;pointer-events:none;transition:opacity .9s cubic-bezier(.16,1,.3,1),visibility 0s .9s}
+      html[data-ready] .loader{opacity:0;visibility:hidden}
+      .loader-video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+      /* the outline the wave lit, held briefly by the page after hand-over as the face starts to ripple out, then faded.
+         Matches the video's outline at the moment of hand-over, so the switch is invisible. */
+      .edge-outline{position:fixed;inset:0;z-index:21;pointer-events:none;opacity:0;box-shadow:inset 0 3px 0 rgb(205,228,255),inset 0 0 0 2px rgb(205,228,255),inset 0 0 3.5vmin .4vmin rgba(124,184,255,.5)} /* top line 3px: the tint guard covers 1px */
+      /* tint guard: Safari colours its toolbar from the topmost fixed element along the top edge, and keeps that colour.
+         This 1px opaque strip, above everything (the loader's lit outline included), makes that element always this one. */
+      .tint-guard{position:fixed;top:0;left:0;right:0;height:1px;z-index:2147483647;background:#050505}
+      html[data-ready] .edge-outline{animation:outline-hold 1.4s cubic-bezier(.45,0,.55,1) forwards}
+      @keyframes outline-hold{0%,30%{opacity:1}100%{opacity:0}} /* short: Safari tints its toolbar from a lit top edge */
+      .loader-core{position:absolute;left:50%;top:52%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 18px rgba(124,184,255,.6);animation:loader-core .8s ease-in-out infinite alternate}
+      @keyframes loader-core{from{opacity:.35;transform:scale(.7)}to{opacity:.9;transform:scale(1)}}
+      .loader-label{position:absolute;left:50%;bottom:max(40px,env(safe-area-inset-bottom));transform:translateX(-50%);font:400 10px/1 "Geist Mono Variable",ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.3em;text-transform:uppercase;color:rgba(255,255,255,.35)}
+      @media (prefers-reduced-motion:reduce){.loader-core{animation:none}.loader-video{opacity:.6}}
+    </style>
   </head>
   <body>
+    <div class="loader" aria-hidden="true">
+      <video class="loader-video" autoplay muted loop playsinline preload="auto">
+        <source src="/loader/wave-portrait.mp4" type="video/mp4" media="(orientation: portrait)" />
+        <source src="/loader/wave.mp4" type="video/mp4" />
+      </video>
+      <div class="loader-core"></div>
+      <span class="loader-label">Loading</span>
+    </div>
+    <div class="edge-outline" aria-hidden="true"></div>
+    <div class="tint-guard" aria-hidden="true"></div>
+    <script>matchMedia("(prefers-reduced-motion: reduce)").matches && document.querySelector(".loader-video").removeAttribute("autoplay")</script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

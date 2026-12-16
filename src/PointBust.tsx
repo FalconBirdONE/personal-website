@@ -3,12 +3,15 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { MeshSurfaceSampler } from "three/examples/jsm/math/MeshSurfaceSampler.js";
-import { BUST_Y, resetView, ui } from "./ui";
+import { BUST_Y, HEAD_YAW, resetView, ui } from "./ui";
 import Ring from "./Ring";
 
 const COUNT = 200000;
 // what shows through the face (neck, far side of the head) is dimmed this much by a black veil just under the skin
 const SEE_THROUGH = 0.41;
+let waited = 0; // s the bust has been ready while the loader finishes its first wave
+const LOADER_HIT = 1.2; // s into the loader video when its wave reaches the screen edges (render_loader.py HIT)
+const INTRO_SECONDS = 3; // load-in: a wave of dots ripples out from the centre and settles into the face
 const SIZE = 4.5 / 1720; // ponytail: dot size; smaller = more "made of particles", ~1px dots at typical sizes
 const BUST = 0.75; // ponytail: 1 = original size; the name ring (world space) scales with it
 const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -29,7 +32,10 @@ const vertexShader = /* glsl */ `
   uniform mat4 uDock; // docked head rotation: the re-formed face turns to look at the card
   uniform vec2 uFocus; // eased hover lean direction
   uniform float uReduced; // prefers-reduced-motion: crossfade instead of flying
+  uniform float uIntro; // load-in wave: 0 all dots at the head's centre .. 1 settled
   varying float vTint;
+  varying float vPulse;
+  varying float vCore;
   attribute float aSeed;
   attribute vec3 aDir;
   varying float vFlight;
@@ -44,6 +50,18 @@ const vertexShader = /* glsl */ `
       cos(uTime * 0.8 + position.x * 40.0 + position.z * 23.0),
       sin(uTime * 0.7 + position.x * 31.0 + position.y * 19.0)
     );
+    // load-in: a spherical wavefront leaves the head's centre at constant speed. Each dot waits at the centre until
+    // the front reaches its radius, rides out to its place, then rings along its normal (a damped ripple trailing
+    // the front), so the surface settles in waves. ponytail: 2.6 = travel to clear the ~1.2 head radius plus the tail
+    float behind = uIntro * 2.8 - 0.45 - length(position); // > 0: the front has passed this dot (0.45: the core holds a beat)
+    float arrive = smoothstep(-0.2, 0.12, behind);
+    vCore = 1.0 - arrive;
+    float ring = sin(behind * 30.0) * exp(-behind * 5.0) * step(0.0, behind) * (1.0 - smoothstep(0.75, 1.0, uIntro));
+    // before the front arrives, every dot sits in a tiny ball at the centre: the same glowing dot as the loader's core.
+    // ponytail: 0.012 world = ~3px radius at the landing framing; aDir is a random unit vector, cbrt(seed) fills the ball
+    vec3 core = aDir * 0.012 * pow(aSeed, 0.333);
+    p = mix(core, p, arrive) + aLitNormal * ring * 0.04; // ponytail: 30 = ripple frequency, 0.04 = height
+    vPulse = exp(-abs(behind) * 10.0) * (1.0 - uIntro); // the wavefront glows as it passes
     // scroll burst: every particle flies up and out, staggered by a per-particle random, accelerating
     vec3 rnd = fract(sin(vec3(
       dot(position, vec3(127.1, 311.7, 74.7)),
@@ -111,7 +129,7 @@ const vertexShader = /* glsl */ `
     gl_PointSize = max(1.0, diameter);
     // stipple: shadows shed dots instead of only dimming, so the form reads through dot density
     // (shadow keeps 66% of its dots, dark ones, so the shadowed skin still covers what's behind it)
-    bool drop = diameter < 1.0 || rnd.x > 0.66 + 0.34 * vLight; // ponytail: 0.66 = dots kept in full shadow
+    bool drop = (diameter < 1.0 || rnd.x > 0.66 + 0.34 * vLight) && vCore < 0.5; // ponytail: 0.66 = dots kept in full shadow; the core keeps every dot
     gl_Position = drop ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
   }
 `;
@@ -122,6 +140,8 @@ const fragmentShader = /* glsl */ `
   varying float vFlight;
   varying float vFade;
   varying float vTint;
+  varying float vPulse;
+  varying float vCore;
   void main() {
     float d = length(gl_PointCoord - 0.5);
     if (d > 0.5) discard; // hard-edged solid disc
@@ -130,7 +150,12 @@ const fragmentShader = /* glsl */ `
     c = mix(c, vec3(0.486, 0.722, 1.0), vTint); // accent #7CB8FF, from hovering a nav label
     // opaque particles: brightness lives in the colour, not alpha
     float b = mix(1.0, 0.55, vDepth) * (0.2 + 0.85 * vLight) * (1.0 + vFlight * 0.1);
-    gl_FragColor = vec4(c * b * vFade, 1.0);
+    c = mix(c, vec3(0.85, 0.95, 1.0), vPulse * 0.6);
+    b *= 1.0 + vPulse * 1.5;
+    // the core: plain white, like the loader's centre dot
+    c = mix(c, vec3(1.0), vCore);
+    b = mix(b, 1.0, vCore);
+    gl_FragColor = vec4(c * min(b, 1.0) * vFade, 1.0);
   }
 `;
 
@@ -147,8 +172,11 @@ function ScrollRig() {
     const c = controls as unknown as Controls | null;
     const target = c ? c.target : new THREE.Vector3();
     target.clampLength(0, 0.35); // ponytail: pan limit, keeps the bust on screen
-    const goal = Math.min(1, window.scrollY / (window.innerHeight * 2));
-    scroll.v += (goal - scroll.v) * 0.08; // ponytail: 0.08 = smoothing
+    // two phases, in screens of scroll: 0..1 the name ring rises through the head into the title strip,
+    // then 1..3 the burst (400vh page = 3 screens of travel)
+    const y = window.scrollY / window.innerHeight;
+    ui.ring += (Math.min(1, Math.max(0, y)) - ui.ring) * 0.08; // ponytail: 0.08 = smoothing
+    scroll.v += (Math.min(1, Math.max(0, (y - 1) / 2)) - scroll.v) * 0.08;
     // portrait screens: back the camera off so the head fits the width (aspect doesn't change with browser zoom)
     const fit = Math.max(1, 0.95 / (camera as THREE.PerspectiveCamera).aspect) / BUST;
     off.subVectors(camera.position, target);
@@ -158,7 +186,8 @@ function ScrollRig() {
       off.normalize().lerp(home, a);
       if (off.angleTo(home) < 0.005 && target.length() < 0.002) ui.reset = false;
     }
-    off.setLength(THREE.MathUtils.lerp(3, 0.6, scroll.v ** 1.5) * fit); // ponytail: 3 -> 0.6 = zoom depth
+    ui.zoom = THREE.MathUtils.lerp(1, 0.2, scroll.v ** 1.5); // ponytail: 1 -> 0.2 = zoom depth
+    off.setLength(3 * ui.zoom * fit);
     camera.position.addVectors(target, off);
     // landing framing: aim a little below the bust so it sits at BUST_Y, leaving room for the name ring under it.
     // Docked (panel open) the aim returns to the bust itself, so the docked pose is unchanged.
@@ -274,6 +303,7 @@ function Bust() {
       uSize: { value: 0 },
       uTime: { value: 0 },
       uBurst: { value: 0 },
+      uIntro: { value: 0 },
       uMouse: { value: new THREE.Vector2(9, 9) },
       uMorph: { value: 0 },
       uScale: { value: 1 },
@@ -295,8 +325,28 @@ function Bust() {
     const vp = viewport.getCurrentViewport(camera, origin); // world units visible at the bust's depth
     target.set((pointer.x * vp.width) / 2, (pointer.y * vp.height) / 2);
     u.uMouse.value.lerp(target, 0.1); // smoothing
+    // load-in: the HTML loader (index.html) stays up until its wave has reached the screen edges and the whole outline
+    // is lit (video 1.85..2.1s, render_loader.py), even if the bust is ready sooner. Then it hands over: the page's own
+    // outline (index.html .edge-outline) holds the light while the bust's wave ripples the face out (vertex shader).
+    const root = document.documentElement;
+    if (!root.dataset.ready) {
+      const v = document.querySelector<HTMLVideoElement>(".loader-video");
+      waited += dt;
+      const shown = !v || v.paused || reduced || (v.currentTime >= 1.85 && v.currentTime < 2.1) || waited > 5; // ponytail: 5s guard for a stalled video
+      if (shown) {
+        // the loader ends each wave with a light climbing the side edges; start the scroll hint at the same point of
+        // its cycle, so the hint carries on the loader's rhythm (hud.css .edge, timing in model-src/render_loader.py)
+        if (v) root.style.setProperty("--hint-phase", `${(((v.currentTime - LOADER_HIT) % 3) + 3) % 3}s`);
+        root.dataset.ready = "1"; // after the phase: this starts the hint's clock
+        // once faded, take the loader and outline out of the page: Safari re-samples its toolbar colour from what's left
+        setTimeout(() => document.querySelectorAll(".loader, .edge-outline").forEach((el) => el.remove()), 1600);
+      }
+    }
+    if (root.dataset.ready) ui.intro = reduced ? 0 : Math.max(0, ui.intro - Math.min(dt, 1 / 30) / INTRO_SECONDS); // dt capped: the first frame follows a long build
+    u.uIntro.value = 1 - ui.intro;
     u.uBurst.value = scroll.v;
-    veilMat.current.opacity = SEE_THROUGH * (1 - scroll.v); // the burst flies dots away from the still veil
+    // the veil only darkens a settled face: the burst flies dots away from it, the wave hasn't built the skin yet
+    veilMat.current.opacity = SEE_THROUGH * (1 - scroll.v) * (1 - ui.intro);
     // ui.morph is tweened by the HUD's GSAP master timeline; just read it
     u.uMorph.value = ui.morph;
     u.uReduced.value = reduced ? 1 : 0;
@@ -337,8 +387,8 @@ function Bust() {
 }
 
 const origin = new THREE.Vector3();
-const HOME = new THREE.Euler(0, -0.68, 0);
-const MIRROR = new THREE.Euler(0, 0.68, 0);
+const HOME = new THREE.Euler(0, HEAD_YAW, 0);
+const MIRROR = new THREE.Euler(0, -HEAD_YAW, 0);
 const zero = new THREE.Vector2();
 
 useGLTF.preload("/models/face.glb");
@@ -365,6 +415,12 @@ export default function PointBust({ children }: { children?: ReactNode }) {
             enableDamping
             rotateSpeed={0.85}
             onStart={() => { ui.reset = false; }}
+            // TEMP: logs the pose after each drag, to pick a new default view. Remove once set.
+            onEnd={(e) => {
+              const c = e?.target as unknown as { object: THREE.Camera; target: THREE.Vector3 };
+              const d = c.object.position.clone().sub(c.target).normalize();
+              console.log("POSE", JSON.stringify({ dir: d.toArray().map((x) => +x.toFixed(4)), target: c.target.toArray().map((x) => +x.toFixed(4)) }));
+            }}
             panSpeed={0.4}
             minPolarAngle={Math.PI * 0.3}
             maxPolarAngle={Math.PI * 0.7}
