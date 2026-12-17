@@ -11,7 +11,7 @@ const COUNT = 200000;
 const SEE_THROUGH = 0.41;
 let waited = 0; // s the bust has been ready while the loader finishes its first wave
 const LOADER_HIT = 1.2; // s into the loader video when its wave reaches the screen edges (render_loader.py HIT)
-const INTRO_SECONDS = 3; // load-in: a wave of dots ripples out from the centre and settles into the face
+const INTRO_SECONDS = 2.2; // load-in: a wave of dots ripples out from the centre and settles into the face
 const SIZE = 4.5 / 1720; // ponytail: dot size; smaller = more "made of particles", ~1px dots at typical sizes
 const BUST = 0.75; // ponytail: 1 = original size; the name ring (world space) scales with it
 const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -142,6 +142,7 @@ const fragmentShader = /* glsl */ `
   varying float vTint;
   varying float vPulse;
   varying float vCore;
+  uniform float uBurstF;
   void main() {
     float d = length(gl_PointCoord - 0.5);
     if (d > 0.5) discard; // hard-edged solid disc
@@ -155,7 +156,8 @@ const fragmentShader = /* glsl */ `
     // the core: plain white, like the loader's centre dot
     c = mix(c, vec3(1.0), vCore);
     b = mix(b, 1.0, vCore);
-    gl_FragColor = vec4(c * min(b, 1.0) * vFade, 1.0);
+    // the burst dissolves as About rises in under it
+    gl_FragColor = vec4(c * min(b, 1.0) * vFade, 1.0 - smoothstep(0.45, 0.95, uBurstF));
   }
 `;
 
@@ -173,10 +175,10 @@ function ScrollRig() {
     const target = c ? c.target : new THREE.Vector3();
     target.clampLength(0, 0.35); // ponytail: pan limit, keeps the bust on screen
     // two phases, in screens of scroll: 0..1 the name ring rises through the head into the title strip,
-    // then 1..3 the burst (400vh page = 3 screens of travel)
+    // then 1..2 the burst
     const y = window.scrollY / window.innerHeight;
     ui.ring += (Math.min(1, Math.max(0, y)) - ui.ring) * 0.08; // ponytail: 0.08 = smoothing
-    scroll.v += (Math.min(1, Math.max(0, (y - 1) / 2)) - scroll.v) * 0.08;
+    scroll.v += (Math.min(1, Math.max(0, y - 1)) - scroll.v) * 0.1;
     // portrait screens: back the camera off so the head fits the width (aspect doesn't change with browser zoom)
     const fit = Math.max(1, 0.95 / (camera as THREE.PerspectiveCamera).aspect) / BUST;
     off.subVectors(camera.position, target);
@@ -303,6 +305,7 @@ function Bust() {
       uSize: { value: 0 },
       uTime: { value: 0 },
       uBurst: { value: 0 },
+      uBurstF: { value: 0 },
       uIntro: { value: 0 },
       uMouse: { value: new THREE.Vector2(9, 9) },
       uMorph: { value: 0 },
@@ -344,7 +347,8 @@ function Bust() {
     }
     if (root.dataset.ready) ui.intro = reduced ? 0 : Math.max(0, ui.intro - Math.min(dt, 1 / 30) / INTRO_SECONDS); // dt capped: the first frame follows a long build
     u.uIntro.value = 1 - ui.intro;
-    u.uBurst.value = scroll.v;
+    u.uBurst.value = u.uBurstF.value = scroll.v;
+    points.current.visible = scroll.v < 0.995; // fully faded: stop drawing
     // the veil only darkens a settled face: the burst flies dots away from it, the wave hasn't built the skin yet
     veilMat.current.opacity = SEE_THROUGH * (1 - scroll.v) * (1 - ui.intro);
     // ui.morph is tweened by the HUD's GSAP master timeline; just read it
@@ -380,6 +384,7 @@ function Bust() {
         uniforms={uniforms}
         vertexShader={vertexShader}
         fragmentShader={fragmentShader}
+        transparent
       />
     </points>
     </>
@@ -393,10 +398,11 @@ const zero = new THREE.Vector2();
 
 useGLTF.preload("/models/face.glb");
 
-// children: page overlay (the HUD), laid over the first screen so it scrolls away with it
+// children: page overlay (the HUD). The stage stays fixed for the whole site: the name strip is the title bar.
+// 250vh: the About section (App) rises in from 1.5 screens, while the burst fades out
 export default function PointBust({ children }: { children?: ReactNode }) {
   return (
-    <div style={{ position: "relative", height: "400vh" }}>
+    <div style={{ position: "relative", height: "250vh" }}>
       <div
         className="stage"
         role="img"
@@ -404,6 +410,7 @@ export default function PointBust({ children }: { children?: ReactNode }) {
         onDoubleClick={resetView}
       >
         <div className="grain" aria-hidden="true" />
+        <div className="title-scrim" aria-hidden="true" />
         <Canvas camera={{ position: [0, 0.48, 3], fov: 45 }} dpr={[1, COARSE ? 2 : 4]} fallback={<p>A 3D particle portrait of Shardul Shinde.</p>}>
           <Bust />
           <Ring />

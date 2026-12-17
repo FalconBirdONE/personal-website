@@ -1,0 +1,161 @@
+/* About: rises in as the burst finishes, under the fixed stage (the name strip stays the title bar above it).
+   Left: an auto slideshow in a glass frame, pinned while the right scrolls. Right: a bento grid of glass tiles,
+   the same liquid glass as the dock (frost, specular top rim), lit by a soft light that follows the cursor. */
+.about {
+  position: relative;
+  z-index: 0; /* under the stage: the title scrim and name strip cover it as it scrolls up */
+  min-height: 100vh;
+  padding: calc(12.5vh + 64px) var(--mr) var(--mb) var(--ml);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.about-inner {
+  flex: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: clamp(20px, 2.4vw, 32px);
+  align-items: start;
+}
+
+.grad {
+  background: linear-gradient(90deg, #7cb8ff, #a78bfa);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---- slideshow ---- */
+.slides {
+  position: sticky;
+  top: calc(12.5vh + 64px);
+  margin: 0;
+  height: max(420px, calc(100vh - 12.5vh - 64px - 112px)); /* fills the column between the title bar and the dock */
+  border-radius: 24px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.slide { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s var(--ease-in-out); }
+.slide.on { opacity: 1; }
+.slide img { width: 100%; height: 100%; object-fit: cover; display: block; filter: saturate(0.9) contrast(1.05); }
+/* slow push-in while a slide is up */
+.slide.on img, .slide.on .slide-empty { animation: push var(--slide-ms) linear both; }
+.slides.paused .slide.on img, .slides.paused .slide.on .slide-empty { animation-play-state: paused; }
+@keyframes push { from { scale: 1; } to { scale: 1.08; } }
+.slide-empty {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px) 0 0 / 14px 14px,
+    radial-gradient(90% 70% at 25% 20%, color-mix(in srgb, var(--h) 16%, transparent), transparent 65%),
+    var(--bg);
+}
+/* bottom fade so the caption reads on any photo */
+.slides::after { content: ""; position: absolute; inset: auto 0 0; height: 40%; background: linear-gradient(transparent, rgba(5, 5, 5, 0.85)); pointer-events: none; }
+.slides-bars { position: absolute; z-index: 1; top: 16px; left: 16px; right: 16px; display: flex; gap: 6px; }
+.slides-bars span { flex: 1; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.slides-bars span::after { content: ""; display: block; height: 100%; background: rgba(255, 255, 255, 0.9); scale: 0 1; transform-origin: left; }
+.slides-bars .done::after { scale: 1 1; }
+.slides-bars .now::after { animation: bar var(--slide-ms) linear both; }
+.slides.paused .slides-bars .now::after { animation-play-state: paused; }
+@keyframes bar { to { scale: 1 1; } }
+.slides-cap { position: absolute; z-index: 1; left: 20px; bottom: 18px; color: var(--text); }
+
+/* ---- bento ---- */
+.bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.tile {
+  --c: #7cb8ff; /* the tile's hue */
+  position: relative;
+  margin: 0;
+  padding: 24px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background:
+    radial-gradient(320px circle at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--c) 10%, transparent), transparent 70%),
+    rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  overflow: hidden; /* ponytail: no backdrop blur here, nothing colourful behind to frost and it costs every scroll frame */
+  transition: border-color 0.3s var(--ease-out);
+}
+.tile:hover { border-color: rgba(255, 255, 255, 0.16); }
+/* a thin line of the tile's colour along its top edge */
+.tile::before { content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 1px; background: linear-gradient(90deg, transparent, var(--c), transparent); opacity: 0.35; }
+.tile-label { color: var(--c) !important; }
+.tile:nth-child(1) { --c: #7cb8ff; }
+.tile:nth-child(2) { --c: #a78bfa; }
+.tile:nth-child(3) { --c: #7cb8ff; }
+.tile:nth-child(4) { --c: #a78bfa; }
+.tile:nth-child(5) { --c: #e4ff3a; }
+.tile:nth-child(6) { --c: #7cb8ff; }
+.tile:nth-child(7) { --c: #7cb8ff; }
+.tile:nth-child(8) { --c: #a78bfa; }
+.tile-label { display: flex; align-items: center; gap: 10px; color: var(--faint); margin-bottom: 14px; }
+.tile .dim { color: var(--dim); }
+
+.tile-intro { grid-column: span 6; padding: 32px; }
+.tile-intro .tile-label { color: var(--accent); }
+.pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 rgba(124, 184, 255, 0.6); animation: pulse 2.4s ease-out infinite; }
+@keyframes pulse { 70%, 100% { box-shadow: 0 0 0 10px rgba(124, 184, 255, 0); } }
+.about h2 { font-size: clamp(26px, 2.6vw, 38px); font-weight: 400; line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; max-width: 22ch; }
+.tile-intro p.dim { margin-top: 16px; font-size: 16px; line-height: 1.7; max-width: 60ch; }
+
+.tile-focus { grid-column: span 2; }
+.tile-focus h3 { font-size: 15px; font-weight: 500; letter-spacing: -0.01em; }
+.tile-focus p { margin-top: 8px; font-size: 14px; line-height: 1.6; }
+
+.tile-now { grid-column: span 3; }
+.tile-now p:last-child { font-size: 15px; line-height: 1.6; }
+.tile-facts { grid-column: span 3; display: grid; gap: 12px; }
+.tile-facts > div { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+.tile-facts dd { font-size: 14px; text-align: right; }
+
+.tile-stack { grid-column: span 4; padding-inline: 0; }
+.tile-stack .tile-label { padding-inline: 24px; }
+.marquee {
+  overflow: hidden;
+  mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.marquee + .marquee { margin-top: 10px; }
+.marquee ul { display: flex; gap: 8px; width: max-content; animation: marquee 40s linear infinite; }
+.marquee.rev ul { animation-direction: reverse; animation-duration: 46s; }
+.tile-stack:hover .marquee ul { animation-play-state: paused; }
+/* each list is doubled; gap/2 keeps the loop seamless */
+@keyframes marquee { to { translate: calc(-50% - 4px) 0; } }
+.marquee li { padding: 6px 13px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--dim); white-space: nowrap; background: rgba(255, 255, 255, 0.02); }
+
+.tile-links { grid-column: span 2; list-style: none; display: grid; gap: 8px; align-content: center; }
+.tile-links a {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: var(--dim);
+  text-decoration: none;
+  transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
+}
+.tile-links a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.tile-links span { color: var(--c); }
+
+.about-foot { margin-top: 64px; margin-bottom: 72px; } /* clears the dock */
+
+/* leaving the landing: the stage stops taking the pointer, the landing-only controls go */
+:root[data-past] .stage, :root[data-past] .stage * { pointer-events: none !important; }
+:root[data-past] .reset { opacity: 0; visibility: hidden; }
+
+@media (max-width: 1023px) {
+  .about-inner { grid-template-columns: 1fr; }
+  .slides { position: relative; top: 0; height: min(60vh, 480px); }
+}
+@media (max-width: 767px) {
+  .bento > * { grid-column: span 6 !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slide.on img, .slide.on .slide-empty, .slides-bars .now::after, .pulse, .marquee ul { animation: none; }
+  .marquee ul { flex-wrap: wrap; width: auto; }
+  .marquee.rev { display: none; }
+}
