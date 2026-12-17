@@ -28,12 +28,12 @@ export const about = {
     { label: "LinkedIn", href: LINKEDIN },
     { label: "Email", href: "mailto:shardulshinde2005@gmail.com" },
   ],
-  // slideshow, left of About. Drop photos into public/about/ with these names; a missing one shows a placeholder.
+  // slideshow, left of About: photos in public/about/ (1600px max, WebP, metadata stripped).
+  // pos: where to centre the crop in the tall frame
   slides: [
-    { src: "/about/1.jpg", caption: "Gemini HackDay 2.0" },
-    { src: "/about/2.jpg", caption: "CSI KJSCE" },
-    { src: "/about/3.jpg", caption: "Global Fintech Festival" },
-    { src: "/about/4.jpg", caption: "Building this site" },
+    { src: "/about/1.webp", caption: "Speaking at Road to Programming 5.0", pos: "70% center" },
+    { src: "/about/2.webp", caption: "Running events with CSI KJSCE", pos: "42% center" },
+    { src: "/about/3.webp", caption: "Behind the scenes", pos: "62% center" },
   ],
 };
 

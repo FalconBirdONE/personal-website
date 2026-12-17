@@ -7,23 +7,20 @@ const HUES = ["#7cb8ff", "#a78bfa"]; // placeholder glow per slide
 const reducedMq = matchMedia("(prefers-reduced-motion: reduce)");
 
 // left: an auto-advancing slideshow in a glass frame. Crossfade + a slow push-in per slide, story-style progress
-// bars on top; pauses on hover. A photo that is missing falls back to a dotted glass placeholder with its caption.
+// bars on top; it never pauses (a resting cursor used to freeze it). A photo that is missing falls back to a dotted glass placeholder with its caption.
 function Slideshow() {
   const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
   const [missing, setMissing] = useState<Record<number, boolean>>({});
   const n = about.slides.length;
   useEffect(() => {
-    if (paused || reducedMq.matches) return;
+    if (reducedMq.matches) return;
     const t = setTimeout(() => setI((x) => (x + 1) % n), SLIDE_MS);
     return () => clearTimeout(t);
-  }, [i, paused, n]);
+  }, [i, n]);
   return (
     <figure
-      className={"slides" + (paused ? " paused" : "")}
+      className="slides"
       style={{ ["--slide-ms" as string]: `${SLIDE_MS}ms` }}
-      onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
       aria-roledescription="carousel"
       aria-label="Photos of me and my work"
     >
@@ -32,7 +29,7 @@ function Slideshow() {
           {missing[k] ? (
             <div className="slide-empty" />
           ) : (
-            <img src={s.src} alt={s.caption} loading={k ? "lazy" : "eager"} onError={() => setMissing((m) => ({ ...m, [k]: true }))} />
+            <img src={s.src} alt={s.caption} style={{ objectPosition: s.pos }} loading={k ? "lazy" : "eager"} onError={() => setMissing((m) => ({ ...m, [k]: true }))} />
           )}
         </div>
       ))}

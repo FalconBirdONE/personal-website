@@ -45,7 +45,6 @@
 .slide img { width: 100%; height: 100%; object-fit: cover; display: block; filter: saturate(0.9) contrast(1.05); }
 /* slow push-in while a slide is up */
 .slide.on img, .slide.on .slide-empty { animation: push var(--slide-ms) linear both; }
-.slides.paused .slide.on img, .slides.paused .slide.on .slide-empty { animation-play-state: paused; }
 @keyframes push { from { scale: 1; } to { scale: 1.08; } }
 .slide-empty {
   position: absolute;
@@ -62,7 +61,6 @@
 .slides-bars span::after { content: ""; display: block; height: 100%; background: rgba(255, 255, 255, 0.9); scale: 0 1; transform-origin: left; }
 .slides-bars .done::after { scale: 1 1; }
 .slides-bars .now::after { animation: bar var(--slide-ms) linear both; }
-.slides.paused .slides-bars .now::after { animation-play-state: paused; }
 @keyframes bar { to { scale: 1 1; } }
 .slides-cap { position: absolute; z-index: 1; left: 20px; bottom: 18px; color: var(--text); }
 
