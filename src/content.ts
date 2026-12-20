@@ -4,6 +4,12 @@ export const profile = {
 };
 
 const LINKEDIN = "https://www.linkedin.com/in/shardulshinde06/";
+const POST = {
+  npci: "https://www.linkedin.com/posts/shardulshinde06_wrapping-up-my-internship-at-national-payments-ugcPost-7492479994506461184-3QWL/",
+  rtp: "https://www.linkedin.com/posts/shardulshinde06_csi-roadtoprogramming-blockchain-ugcPost-7368945810593517569-XkRk/",
+  bdo: "https://www.linkedin.com/posts/shardulshinde06_bdoglobal-corporatefinance-investmentbanking-ugcPost-7356644900358045699-0V_w/",
+  maker: "https://www.linkedin.com/posts/shardulshinde06_maker-mela-2025-a-remarkable-journey-ugcPost-7299464073761492993-4Fkq/",
+};
 
 // About section copy. Positioned as an AI engineer: lead with what you build, keep the evidence close.
 export const about = {
@@ -80,6 +86,7 @@ export const pages: Page[] = [
           "Prototyped a standardised kiosk app combining LDQR and palm-based biometric payments, to replace fragmented merchant kiosk hardware with one unified system.",
         ],
         tags: ["Post-quantum cryptography", "Payments", "React Native"],
+        href: POST.npci,
       },
       {
         when: "Jun – Jul 2025",
@@ -92,6 +99,7 @@ export const pages: Page[] = [
           "Supported the team with data collection and presentation formatting for client meetings.",
         ],
         tags: ["Financial modelling", "Market research"],
+        href: POST.bdo,
       },
     ],
   },
@@ -112,6 +120,7 @@ export const pages: Page[] = [
         title: "Operations Team Member",
         org: "CSI KJSCE Students Chapter",
         text: "Speaker for CSI's Road to Programming on Web3 and blockchain; ran operations for Gemini HackDays (50+ participants).",
+        href: POST.rtp,
       },
       {
         when: "Oct 2024 – May 2025",
@@ -124,6 +133,7 @@ export const pages: Page[] = [
         title: "Maker Relations",
         org: "Maker Mela, Somaiya Innovation & Impact Festival",
         text: "Invited and coordinated with 100+ startups and makers, and supported them through the exhibition.",
+        href: POST.maker,
       },
       {
         when: "Jun 2023 – Now",
@@ -137,15 +147,35 @@ export const pages: Page[] = [
     slug: "research",
     title: "Research",
     blurb: "Papers, studies and technical deep-dives.",
-    items: [],
-    empty: "Write-ups are on the way.",
+    items: [
+      {
+        when: "Jul 2026",
+        title: "Automation Without Obsolescence: The Role of AI in Modern Software Engineering",
+        org: "SSRN",
+        text: "With Amaya Kavya. Productivity studies, industry reports and employment data show automation replaces tasks, not accountability: AI takes on routine work while responsibility for outcomes stays with people.",
+        tags: ["AI", "Software engineering", "Accountability"],
+        href: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7021283",
+      },
+      {
+        when: "Mar 2026",
+        title: "A Formal Framework for Evaluating Reasoning Integrity in Language Models",
+        org: "Preprints.org",
+        text: "With Amaya Kavya. Models reasoning as a trajectory of observable belief states, scoring divergence between trajectories with a complexity penalty, plus a multi-stage protocol that stress-tests reasoning with small adversarial perturbations.",
+        tags: ["LLM evaluation", "Reasoning", "Chain-of-thought"],
+        href: "https://www.preprints.org/manuscript/202603.2034",
+      },
+    ],
   },
   {
     slug: "posts",
     title: "Posts",
     blurb: "Writing and updates, mostly on LinkedIn.",
-    items: [],
-    empty: "Posts will be collected here soon.",
+    items: [
+      { when: "Aug 2026", title: "Wrapping up my internship at NPCI", org: "LinkedIn", text: "Two months of R&D at the National Payments Corporation of India: post-quantum cryptography and unified merchant kiosks.", href: POST.npci },
+      { when: "Sep 2025", title: "Speaking at Road to Programming", org: "LinkedIn", text: "My session on Web3 and blockchain for CSI KJSCE's Road to Programming.", href: POST.rtp },
+      { when: "Jul 2025", title: "Wrapping up my internship at BDO India LLP", org: "LinkedIn", text: "Corporate finance and investment banking: financial models and sector research.", href: POST.bdo },
+      { when: "Feb 2025", title: "Maker Mela 2025", org: "LinkedIn", text: "Coordinating 100+ startups and makers at the Somaiya Innovation & Impact Festival.", href: POST.maker },
+    ],
     more: { label: "Read on LinkedIn", href: LINKEDIN + "recent-activity/all/" },
   },
 ];

@@ -1,8 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import { profile } from "./content";
+import { about, pages, profile } from "./content";
 import Nav from "./Nav";
 import { resetView, ui } from "./ui";
 import "./hud.css";
+
+// search index, built once from the site content: pages, every entry on them, About and the contact links
+type Hit = { label: string; sub: string; href: string; hay: string; ext?: boolean };
+const INDEX: Hit[] = [
+  { label: "About", sub: about.role, href: "#about", hay: "about me bio " + about.bio },
+  ...pages.flatMap((p) => [
+    { label: p.title, sub: p.blurb, href: `/${p.slug}`, hay: p.title + " " + p.blurb },
+    ...p.items.map((e) => ({
+      label: e.title,
+      sub: [p.title, e.org, e.when].filter(Boolean).join(" · "),
+      href: e.href ?? `/${p.slug}`,
+      ext: !!e.href,
+      hay: [e.title, e.org, e.text, ...(e.points ?? []), ...(e.tags ?? [])].join(" "),
+    })),
+  ]),
+  ...about.links.filter((l) => l.href !== "#").map((l) => ({ label: l.label, sub: "Contact", href: l.href, ext: true, hay: l.label + " contact" })),
+];
+// every word must match; title matches rank first. ponytail: substring scan, fine for a few dozen entries
+const find = (q: string) => {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return INDEX.filter((h) => h.href.startsWith("/") && !h.sub.includes(" · ")).slice(0, 6); // empty: the pages
+  return INDEX.filter((h) => words.every((w) => (h.label + " " + h.hay).toLowerCase().includes(w)))
+    .sort((a, b) => +words.every((w) => b.label.toLowerCase().includes(w)) - +words.every((w) => a.label.toLowerCase().includes(w)))
+    .slice(0, 6);
+};
 
 export default function Hud() {
   // scroll hint: shown on the landing, gone once the visitor has started scrolling
@@ -18,6 +43,18 @@ export default function Hud() {
     return () => removeEventListener("scroll", on);
   }, []);
   const search = useRef<HTMLInputElement>(null);
+  const [q, setQ] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [sel, setSel] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const hits = find(q);
+  // keys: arrows move the highlight, Enter follows it (a real click, so Root's page transition handles internal links)
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setSel((i) => (i + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % Math.max(hits.length, 1));
+    } else if (e.key === "Escape") search.current?.blur();
+  };
   const form = useRef<HTMLFormElement>(null);
   const nav = useRef<HTMLElement>(null);
   const dock = useRef<HTMLElement>(null);
@@ -103,16 +140,42 @@ export default function Hud() {
       <h1 className="sr-only">
         {profile.first} {profile.last}
       </h1>
-      {/* ponytail: design only; wire onSubmit to real search once the site has content */}
-      <form ref={form} className="search" role="search" onSubmit={(e) => e.preventDefault()}>
+      <form ref={form} className="search" role="search" onSubmit={(e) => { e.preventDefault(); list.current?.querySelectorAll("a")[sel]?.click(); }}>
         {/* focus line: drawn as an SVG stroke (dash offset), so it travels the outline at an even speed */}
         <svg className="search-ring" aria-hidden="true">
           <rect width="100%" height="100%" rx="21" pathLength="1" />
         </svg>
         <span className="search-dot" aria-hidden="true" />
-        <input ref={search} type="search" className="mono" placeholder="Search" aria-label="Search the site" />
+        <input
+          ref={search}
+          type="search"
+          className="mono"
+          placeholder="Search"
+          aria-label="Search the site"
+          role="combobox"
+          aria-expanded={focused && hits.length > 0}
+          aria-controls="suggest"
+          aria-activedescendant={focused && hits.length ? `suggest-${sel}` : undefined}
+          autoComplete="off"
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setSel(0); }}
+          onKeyDown={onKey}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+        />
         <kbd className="mono" aria-hidden="true">⌘K</kbd>
       </form>
+      {/* suggestions: a glass sheet under the bar. mousedown is held so the input keeps focus through the click */}
+      <ul ref={list} id="suggest" role="listbox" className={"suggest" + (focused && hits.length ? " on" : "")} onMouseDown={(e) => e.preventDefault()}>
+        {hits.map((h, i) => (
+          <li key={h.label + h.href} id={`suggest-${i}`} role="option" aria-selected={i === sel}>
+            <a href={h.href} target={h.ext ? "_blank" : undefined} rel={h.ext ? "noreferrer" : undefined} onMouseEnter={() => setSel(i)} onClick={() => search.current?.blur()}>
+              <span className="suggest-label">{h.label}{h.ext && <span aria-hidden="true"> ↗</span>}</span>
+              <span className="suggest-sub mono">{h.sub}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
       {/* landing nav under the search bar; on scroll it gathers into the dock dot, which opens at the bottom */}
       <Nav ref={nav} className="nav-landing" />
       <Nav ref={dock} className="dock" />
