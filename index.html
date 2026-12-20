@@ -49,8 +49,28 @@
       if (location.pathname.replace(/\/+$/, "")) {
         document.querySelectorAll(".loader, .edge-outline").forEach((el) => el.remove());
         document.documentElement.dataset.ready = "1";
-      } else if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelector(".loader-video").removeAttribute("autoplay");
-      else document.querySelector(".loader-video").defaultPlaybackRate = document.querySelector(".loader-video").playbackRate = 1.6; // ponytail: loader speed
+      } else {
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelector(".loader-video").removeAttribute("autoplay");
+        else document.querySelector(".loader-video").defaultPlaybackRate = document.querySelector(".loader-video").playbackRate = 1.6; // ponytail: loader speed
+        // the landing is a scroll-driven sequence that has to start at the top: a reload or a deep link (/#about) would
+        // otherwise jump past the loader and intro into a half-built page. Hold the jump, let the face assemble, then
+        // scroll there the way a visitor would, so every stage on the way runs.
+        history.scrollRestoration = "manual";
+        const id = decodeURIComponent(location.hash.slice(1));
+        if (id) {
+          history.replaceState(null, "", location.pathname + location.search);
+          new MutationObserver((_, mo) => {
+            if (!document.documentElement.dataset.ready) return;
+            mo.disconnect();
+            setTimeout(() => {
+              const el = document.getElementById(id);
+              if (!el) return;
+              el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+              history.replaceState(null, "", "#" + id);
+            }, 1500); // ponytail: most of the 2.2s intro (PointBust INTRO_SECONDS)
+          }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ready"] });
+        }
+      }
     </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
