@@ -36,9 +36,9 @@ export default function Root() {
         .timeline({ onComplete: () => { busy = false; swap(); } })
         .to(wipe.current, {
           left: 0, top: 0, width: innerWidth, height: innerHeight, borderRadius: 0, "--q": 1, "--b": 40,
-          duration: 0.85, ease: "power3.inOut",
+          duration: 0.45, ease: "power3.inOut",
         }, 0)
-        .to(view.current, { opacity: 0, duration: 0.55, ease: "power2.in" }, 0.3);
+        .to(view.current, { opacity: 0, duration: 0.3, ease: "power2.in" }, 0.15);
     };
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -69,10 +69,10 @@ export default function Root() {
     const parts = v.querySelectorAll(".page-bar, .page > h1, .page-blurb, .entry, .entries-empty, .page-more, .page-foot, .dock");
     gsap.set(parts.length ? parts : v, { opacity: 0 });
     gsap
-      .timeline({ delay: 0.1 })
-      .to(wipe.current, { "--b": 0, duration: 0.9, ease: "power2.inOut" }, 0)
-      .to(wipe.current, { autoAlpha: 0, duration: 0.5, ease: "power1.out" }, 0.5)
-      .to(parts.length ? parts : v, { opacity: 1, duration: 0.7, ease: "power2.out", stagger: 0.06, clearProps: "opacity" }, 0.25);
+      .timeline({ delay: 0.05 })
+      .to(wipe.current, { "--b": 0, duration: 0.45, ease: "power2.inOut" }, 0)
+      .to(wipe.current, { autoAlpha: 0, duration: 0.3, ease: "power1.out" }, 0.2)
+      .to(parts.length ? parts : v, { opacity: 1, duration: 0.4, ease: "power2.out", stagger: 0.03, clearProps: "opacity" }, 0.1);
   }, [path, page]);
 
   return (
